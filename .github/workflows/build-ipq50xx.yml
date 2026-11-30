@@ -161,8 +161,9 @@ jobs:
           tar -C /tmp -xf /tmp/libnftnl.tar.xz
           cd /tmp/libnftnl-1.3.2
           patch -p1 < "$GITHUB_WORKSPACE/package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch"
-          make -C src Makefile.in
-          grep -q fullcone src/Makefile.in
+          cd src
+          ../build-aux/missing automake-1.17 --foreign Makefile
+          grep -q fullcone Makefile.in
 
       - name: Feeds
         run: |
