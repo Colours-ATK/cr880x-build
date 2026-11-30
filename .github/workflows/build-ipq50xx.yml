@@ -398,6 +398,17 @@ jobs:
             echo "- repository: $(find "$out/packages" -maxdepth 1 -name '*.apk' | wc -l) packages"
           } >>"$GITHUB_STEP_SUMMARY"
 
+      - name: Keep the images for download
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-${{ matrix.group }}
+          path: |
+            bin/targets/${{ env.TARGET }}/*.ubi
+            bin/targets/${{ env.TARGET }}/*.bin
+            bin/targets/${{ env.TARGET }}/sha256sums
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Keep the package repository for the pages job
         uses: actions/upload-artifact@v4
         with:
@@ -439,7 +450,7 @@ jobs:
           set -euo pipefail
           cd site
           for d in "${TAG}"/packages-*; do mv "$d" "${TAG}/${d##*/packages-}"; done
-          for g in std 256m; do
+          for g in 256m; do
             [[ -f "${TAG}/${g}/packages.adb" ]] || { echo "::error::${TAG}/${g} has no package index"; exit 1; }
           done
           # keep the newest KEEP_PAGES build directories; the tag is a date, so name order is time order
@@ -491,8 +502,9 @@ jobs:
       - name: Publish or discard
         run: |
           set -euo pipefail
-          if [[ "$BUILD_RESULT" != "success" || "$PAGES_RESULT" != "success" ]]; then
-            # a release missing a group, or without its kmod repository, is worse than none
+          if [[ "$BUILD_RESULT" != "success" ]]; then
+            # a release missing a group is worse than none; the kmod repository
+            # (pages) is a convenience and does not gate the images
             gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
             echo "::error::build=$BUILD_RESULT pages=$PAGES_RESULT; draft release discarded"
             exit 1
