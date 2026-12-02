@@ -56,7 +56,6 @@ jobs:
           cp "${CI_DIR}/dts/ipq5000-ax3000.dts" src/target/linux/qualcommax/dts/ipq5000-ax3000.dts
           cat "${CI_DIR}/ubootmod-device.mk" >> src/target/linux/qualcommax/image/ipq50xx.mk
           install -D -m 0755 "${CI_DIR}/99-default-lan" src/files/etc/uci-defaults/99-default-lan
-          printf '\nsrc-git zcoptheme https://github.com/zcop/luci-theme-zcop.git\n' >> src/feeds.conf.default
           cp "${CI_DIR}/cr880x_ubootmod_default.config" src/.config
 
       - name: Feeds
