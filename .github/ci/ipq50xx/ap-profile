@@ -69,8 +69,12 @@ for s in dnsmasq odhcpd sqm; do
 	[ -x "/etc/init.d/$s" ] && { "/etc/init.d/$s" stop; "/etc/init.d/$s" disable; }
 done
 
-# usteer keeps hostapd's 11k neighbor list filled from the other AP
+# usteer keeps hostapd's 11k neighbor list filled from the other AP; the two
+# policy values are the documented knobs: a signal-difference threshold enables
+# steering with hysteresis, a longer kick delay keeps the kick a last resort.
 uci -q set usteer.@usteer[0].enabled='1'
+uci -q set usteer.@usteer[0].signal_diff_threshold='8'
+uci -q set usteer.@usteer[0].roam_kick_delay='30000'
 uci -q commit usteer
 
 # self-healing watchdog: reload the radio or reboot on a sustained leak
