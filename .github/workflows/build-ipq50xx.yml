@@ -1,24 +1,17 @@
 name: Build ipq50xx
 
 # Builds the sysupgrade images for every qualcommax/ipq50xx board, in two memory groups,
-# and publishes them together with the build's own kernel module repository:
-#   draft release -> build std + build 256m -> kmod repositories (gh-pages) -> publish -> prune
+# and publishes them with the build's own kernel module repository:
+#   draft release -> build -> kmod repositories -> publish -> prune
 #
-# Images go to a GitHub release tagged ipq50xx-YYYY.MM.DD. Sysupgrade only: a board is
-# expected to run OpenWrt already. The exceptions publish initramfs-factory.ubi: the Xiaomi
-# AX3000T v2 in the 256m group, whose first install from stock runs from a RAM-booted
-# initramfs, and the TP-Link Archer AX55 v1 in the std group, whose units with the
-# RTL8367S-VB switch have no wired network on an image without its driver. An image of this
-# build written to the inactive UBI slot from a root shell on stock boots one without UART.
-# Upgrades of an installed board are ordinary sysupgrades. The H3C Magic boards (BX54 EU in
-# std, NX30 and RC3000 in 256m) also get their factory images, for the first install from
-# the stock web UI.
+# Images go to a GitHub release tagged ipq50xx-YYYY.MM.DD, sysupgrade only; the boards that
+# need a factory image get one as well (Xiaomi AX3000T v2 in the 256m group, TP-Link Archer
+# AX55 v1 and H3C Magic BX54 EU / NX30 / RC3000).
 #
-# Kernel modules: a kmod depends on kernel=<version>~<vermagic>, so it can only be installed on
-# an image from the same build. Each build's bin/targets/.../packages/ is therefore published on
-# the gh-pages branch under <tag>/<group>/, and the image lists exactly that directory in
-# /etc/apk/repositories.d/distfeeds.list. The official target and kmods feeds are left out on
-# purpose: their kernel is a different build and nothing in them installs here.
+# Kernel modules: a kmod depends on kernel=<version>~<vermagic>, so it only installs on an
+# image from the same build. The build's package directory is attached to the release and the
+# image lists it in /etc/apk/repositories.d/distfeeds.list. The official target and kmods
+# feeds are left out on purpose: their kernel is a different build.
 #
 # Board lists and memory profiles: .github/ci/ipq50xx/*.config.
 
@@ -91,9 +84,9 @@ jobs:
             echo "**Extra kernel modules** (wireguard, tun, USB storage and USB network,"
             echo "filesystems, GRE/VXLAN/L2TP, bonding, nft extras) are not in the image."
             echo "\`apk update && apk add kmod-<name>\` fetches them from this build's own repository,"
-            echo "which the image already lists: \`${PAGES_BASE}/${tag}/<group>/packages.adb\`."
-            echo "Kernel modules only install on an image from the same build, so a repository stays"
-            echo "online for the newest ${KEEP_PAGES} builds, past its release (the newest ${KEEP_RELEASES} are kept)."
+            echo "which the image already lists: \`https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/packages.adb\`."
+            echo "Kernel modules only install on an image from the same build, so the repository is"
+            echo "attached to the release and stays online for the newest ${KEEP_RELEASES} releases."
             echo
             echo "| group | memory | boards |"
             echo "|---|---|---|"
@@ -175,14 +168,26 @@ jobs:
         run: |
           set -euo pipefail
           # The files/ overlay wins over the list FeedSourcesAppendAPK generates.
+          # The kmod repository rides on the release assets: they always resolve,
+          # the gh-pages copy only while the Pages site is enabled. One group per
+          # release, so the index keeps the name packages.adb.
           mkdir -p files/etc/apk/repositories.d
           {
-            echo "${PAGES_BASE}/${TAG}/${GROUP}/packages.adb"
+            echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/packages.adb"
             for f in base luci packages routing telephony video; do
               echo "https://downloads.openwrt.org/snapshots/packages/aarch64_cortex-a53/${f}/packages.adb"
             done
           } >files/etc/apk/repositories.d/distfeeds.list
           cat files/etc/apk/repositories.d/distfeeds.list
+
+      - name: AP profile files
+        run: |
+          set -euo pipefail
+          # per-device AP profile, watchdog, CPU cap and sysctl for the CR8806/CR8809
+          install -D -m 0755 "${CI_DIR}/ap-profile" files/etc/uci-defaults/16_ap_profile
+          install -D -m 0755 "${CI_DIR}/ap-healthcheck" files/usr/sbin/ap-healthcheck
+          install -D -m 0755 "${CI_DIR}/ap-cpulimit" files/etc/init.d/ap-cpulimit
+          install -D -m 0644 "${CI_DIR}/ap-sysctl" files/etc/sysctl.d/99-ap.conf
 
       - name: Assemble .config
         run: |
@@ -510,6 +515,20 @@ jobs:
             exit 1
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      - name: Attach the kmod repository
+        uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: kmodrepo
+
+      - name: Attach the kmod repository files
+        run: |
+          set -euo pipefail
+          # apk resolves a package file next to the index, so the whole
+          # repository goes to the release as assets; one group per release
+          cd kmodrepo
+          gh release upload "$TAG" packages-*/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Prune old releases
         run: |
