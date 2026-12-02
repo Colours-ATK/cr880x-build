@@ -76,7 +76,7 @@ done
 # timeout so an unresponsive client is never kicked, and a kick grace period.
 uci -q set usteer.@usteer[0].enabled='1'
 uci -q set usteer.@usteer[0].signal_diff_threshold='8'
-uci -q set usteer.@usteer[0].roam_scan_snr='-75'
+uci -q set usteer.@usteer[0].roam_scan_snr='-70'
 uci -q set usteer.@usteer[0].roam_scan_timeout='15000'
 uci -q set usteer.@usteer[0].roam_kick_delay='30000'
 uci -q commit usteer
