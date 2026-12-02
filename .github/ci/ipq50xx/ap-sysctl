@@ -1,0 +1,4 @@
+# AP tuning: keep the kernel from dropping pages late, and give the
+# conntrack table room for a busy LAN.
+vm.min_free_kbytes=16384
+net.netfilter.nf_conntrack_max=32768
