@@ -1,0 +1,140 @@
+name: Build ImmortalWrt ubootmod default
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-immortal-ubootmod.yml'
+      - '.github/ci/immortal/**'
+
+permissions:
+  contents: write
+
+env:
+  ZCOP_SHA: 61c3505670f6e0c48ca8fd1a00026744617f6aa6
+  CI_DIR: ${{ github.workspace }}/.github/ci/immortal
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update || true
+          sudo apt-get install -y bzip2 g++ gawk gcc git glibc-source libncurses-dev make rsync autoconf libtool pkg-config
+          for url in https://ftp.gnu.org/gnu/automake/automake-1.17.tar.xz \
+                     https://mirrors.kernel.org/gnu/automake/automake-1.17.tar.xz; do
+            if curl -fsSL "$url" -o /tmp/automake-1.17.tar.xz; then break; fi
+          done
+          tar -C /tmp -xf /tmp/automake-1.17.tar.xz
+          ( cd /tmp/automake-1.17 && ./configure --prefix=/usr/local >/dev/null && make -j"$(nproc)" >/dev/null && sudo make install >/dev/null )
+          automake-1.17 --version | head -1
+
+      - name: Checkout overlay
+        uses: actions/checkout@v7
+
+      - name: Clone zcop ImmortalWrt
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/zcop/immortalwrt.git src
+          git -C src checkout "$ZCOP_SHA"
+          git -C src log -1 --oneline
+
+      - name: Apply ubootmod overlay
+        run: |
+          set -euo pipefail
+          cp "${CI_DIR}/dts/ipq5000-ax3000.dts" src/target/linux/qualcommax/dts/ipq5000-ax3000.dts
+          cat "${CI_DIR}/ubootmod-device.mk" >> src/target/linux/qualcommax/image/ipq50xx.mk
+          install -D -m 0755 "${CI_DIR}/99-default-lan" src/files/etc/uci-defaults/99-default-lan
+          install -D -m 0644 "${CI_DIR}/wireless" src/files/etc/config/wireless
+          cp "${CI_DIR}/cr880x_ubootmod_default.config" src/.config
+
+      - name: Feeds
+        run: |
+          set -euo pipefail
+          cd src
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Assemble .config
+        run: |
+          set -euo pipefail
+          cd src
+          make defconfig
+          grep -qx 'CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config
+          grep -qx 'CONFIG_NSS_FIRMWARE_VERSION_12_2=y' .config
+          for sym in iperf3 usteer luci-app-usteer luci-app-zcop-dashboard luci-theme-zcop; do
+            grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config || { echo "::error::missing $sym"; exit 1; }
+          done
+          for sym in nss-wan-qos kmod-qca-nss-drv-pppoe luci-app-cr881x-wan-mode; do
+            grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config && { echo "::error::unexpected $sym"; exit 1; } || true
+          done
+          ./scripts/diffconfig.sh > diffconfig-ubootmod.txt
+          cp .config config-ubootmod.txt
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          cd src
+          if ! make -j"$(nproc)"; then
+            make -j1 V=s 2>&1 | tail -300
+            exit 1
+          fi
+
+      - name: Verify images and packages
+        run: |
+          set -euo pipefail
+          cd src
+          out=bin/targets/qualcommax/ipq50xx
+          ls -l "$out"
+          fw=$(ls "$out"/*squashfs-sysupgrade.bin | head -1)
+          tar -xOf "$fw" --wildcards '*CONTROL' | tee /tmp/control
+          grep -qx 'BOARD=redmi_ax3000' /tmp/control
+          man=$(ls "$out"/*.manifest | head -1)
+          for pkg in iperf3 usteer luci-app-usteer luci-app-zcop-dashboard luci-theme-zcop; do
+            grep -qE "^${pkg} " "$man" || { echo "::error::missing package $pkg"; exit 1; }
+          done
+          for pkg in nss-wan-qos kmod-qca-nss-drv-pppoe luci-app-cr881x-wan-mode; do
+            grep -qE "^${pkg} " "$man" && { echo "::error::unexpected package $pkg"; exit 1; } || true
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd src
+          tag="immortal-ubootmod-$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes "ImmortalWrt R6 (zcop) default image for the CR880x ubootmod layout. Conflict-free default LAN 192.168.10.1 + DHCP (the gateway uses 192.168.2.1 and the ONT uses 192.168.1.1); both radios open. Board profile and wireless defaults follow zcop. ART partition renamed to 0:art so the zcop ath11k caldata extractor finds it. Dashboard/theme and iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n and keep the unit isolated from the main LAN until configured."
+          out=bin/targets/qualcommax/ipq50xx
+          files=()
+          while IFS= read -r f; do files+=("$f"); done < <(
+            find "$out" -maxdepth 1 -type f \( -name '*sysupgrade.bin' -o -name '*factory.ubi' \
+              -o -name '*initramfs*' -o -name 'sha256sums' -o -name '*.manifest' \
+              -o -name 'config.buildinfo' \)
+          )
+          gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY"
+          echo "released $tag"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: immortal-ubootmod-default
+          path: |
+            src/bin/targets/qualcommax/ipq50xx/*sysupgrade.bin
+            src/bin/targets/qualcommax/ipq50xx/*factory.ubi
+            src/bin/targets/qualcommax/ipq50xx/*initramfs*
+            src/bin/targets/qualcommax/ipq50xx/sha256sums
+            src/bin/targets/qualcommax/ipq50xx/*.manifest

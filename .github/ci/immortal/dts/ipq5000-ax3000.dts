@@ -247,7 +247,7 @@
 			};
 
 				partition@780000 {
-					label = "0:ART";
+					label = "0:art";
 					reg = <0x00780000 0x00100000>;
 					read-only;
 
