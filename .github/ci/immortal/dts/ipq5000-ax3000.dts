@@ -9,8 +9,8 @@
 #include <dt-bindings/input/input.h>
 
 / {
-	model = "Redmi AX3000 (M81, single rootfs layout)";
-	compatible = "xiaomi,redmi-ax3000-ubootmod", "redmi,ax3000", "qcom,ipq5018";
+	model = "Redmi AX3000";
+	compatible = "redmi,ax3000", "qcom,ipq5018";
 
 	aliases {
 		serial0 = &blsp1_uart1;
