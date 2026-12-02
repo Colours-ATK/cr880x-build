@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           cd src
           make defconfig
-          grep -qx 'CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config
+          grep -qx 'CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config
           grep -qx 'CONFIG_NSS_FIRMWARE_VERSION_12_2=y' .config
           for sym in iperf3 usteer luci-app-usteer luci-app-zcop-dashboard luci-theme-zcop; do
             grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config || { echo "::error::missing $sym"; exit 1; }
