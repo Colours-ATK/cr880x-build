@@ -116,10 +116,8 @@ jobs:
           cd src
           tag="immortal-ubootmod-$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "$tag" --notes "ImmortalWrt R6 (zcop) default image for the CR880x ubootmod layout.
-Default LAN 192.168.1.1 + DHCP; both radios open; no site profile.
-Dashboard/theme and iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted.
-Flash with sysupgrade -n and keep the unit disconnected from the main LAN until configured."
+            --title "$tag" \
+            --notes "ImmortalWrt R6 (zcop) default image for the CR880x ubootmod layout. LAN 192.168.1.1 + DHCP; both radios open. Dashboard/theme and iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n and keep the unit isolated from the main LAN until configured."
           out=bin/targets/qualcommax/ipq50xx
           files=()
           while IFS= read -r f; do files+=("$f"); done < <(
