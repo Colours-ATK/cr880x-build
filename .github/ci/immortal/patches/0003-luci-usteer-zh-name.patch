@@ -1,0 +1,11 @@
+--- a/applications/luci-app-usteer/po/zh_Hans/usteer.po
++++ b/applications/luci-app-usteer/po/zh_Hans/usteer.po
+@@ -670,7 +670,7 @@
+ #: applications/luci-app-usteer/htdocs/luci-static/resources/view/usteer/usteer.js:475
+ #: applications/luci-app-usteer/root/usr/share/luci/menu.d/luci-app-usteer.json:3
+ msgid "Usteer"
+-msgstr "Usteer"
++msgstr "漫游管理"
+ 
+ #: applications/luci-app-usteer/htdocs/luci-static/resources/view/usteer/usteer.js:468
+ msgid "Usteer is not running. Make sure it is installed and running."

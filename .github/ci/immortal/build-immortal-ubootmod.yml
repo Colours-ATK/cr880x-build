@@ -55,16 +55,32 @@ jobs:
           set -euo pipefail
           cp "${CI_DIR}/dts/ipq5000-ax3000.dts" src/target/linux/qualcommax/dts/ipq5000-ax3000.dts
           cat "${CI_DIR}/ubootmod-device.mk" >> src/target/linux/qualcommax/image/ipq50xx.mk
-          install -D -m 0755 "${CI_DIR}/99-default-lan" src/files/etc/uci-defaults/99-default-lan
+          install -D -m 0755 "${CI_DIR}/99-cr880x-defaults" src/files/etc/uci-defaults/99-cr880x-defaults
           install -D -m 0644 "${CI_DIR}/wireless" src/files/etc/config/wireless
+          install -D -m 0755 "${CI_DIR}/nss/nss-status" src/files/usr/sbin/nss-status
+          install -D -m 0644 "${CI_DIR}/nss/status.js" src/files/www/luci-static/resources/view/nss/status.js
+          install -D -m 0644 "${CI_DIR}/nss/menu.json" src/files/usr/share/luci/menu.d/luci-app-nss.json
+          install -D -m 0644 "${CI_DIR}/nss/acl.json" src/files/usr/share/rpcd/acl.d/luci-app-nss.json
+          install -D -m 0644 "${CI_DIR}/luci-config" src/files/etc/config/luci
+          grep -q "mediaurlbase '/luci-static/argon'" src/files/etc/config/luci
+          git -C src apply "${CI_DIR}/patches/0001-zcop-5g-80mhz.patch"
+          grep -q 'channel=36' src/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
+          grep -q 'HE80' src/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
           cp "${CI_DIR}/cr880x_ubootmod_default.config" src/.config
 
       - name: Feeds
         run: |
           set -euo pipefail
           cd src
+          sed -i 's#^src-git luci https://github.com/immortalwrt/luci.git$#src-git luci https://github.com/immortalwrt/luci.git^6839c87b4da0e8274ab6c0948e688c26447c1547#' feeds.conf.default
+          grep -q 'luci.git^6839c87' feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          git -C feeds/luci apply "${CI_DIR}/patches/0003-luci-usteer-zh-name.patch"
+          git -C feeds/nss apply "${CI_DIR}/patches/0002-qca-nss-drv-2core-affinity.patch"
+          grep -A1 '^msgid "Usteer"$' feeds/luci/applications/luci-app-usteer/po/zh_Hans/usteer.po \
+            | grep -q '漫游管理'
+          grep -q 'ncpu=' feeds/nss/qca-nss-drv/files/qca-nss-drv.init
 
       - name: Assemble .config
         run: |
@@ -73,10 +89,10 @@ jobs:
           make defconfig
           grep -qx 'CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config
           grep -qx 'CONFIG_NSS_FIRMWARE_VERSION_12_2=y' .config
-          for sym in iperf3 usteer luci-app-usteer luci-app-zcop-dashboard luci-theme-zcop; do
+          for sym in iperf3 usteer luci-app-usteer luci-theme-argon; do
             grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config || { echo "::error::missing $sym"; exit 1; }
           done
-          for sym in nss-wan-qos kmod-qca-nss-drv-pppoe luci-app-cr881x-wan-mode; do
+          for sym in nss-wan-qos kmod-qca-nss-drv-pppoe luci-app-cr881x-wan-mode luci-app-zcop-dashboard luci-theme-zcop; do
             grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config && { echo "::error::unexpected $sym"; exit 1; } || true
           done
           ./scripts/diffconfig.sh > diffconfig-ubootmod.txt
@@ -101,10 +117,10 @@ jobs:
           tar -xOf "$fw" --wildcards '*CONTROL' | tee /tmp/control
           grep -qx 'BOARD=redmi_ax3000' /tmp/control
           man=$(ls "$out"/*.manifest | head -1)
-          for pkg in iperf3 usteer luci-app-usteer luci-app-zcop-dashboard luci-theme-zcop; do
+          for pkg in iperf3 usteer luci-app-usteer luci-theme-argon; do
             grep -qE "^${pkg} " "$man" || { echo "::error::missing package $pkg"; exit 1; }
           done
-          for pkg in nss-wan-qos kmod-qca-nss-drv-pppoe luci-app-cr881x-wan-mode; do
+          for pkg in nss-wan-qos kmod-qca-nss-drv-pppoe luci-app-cr881x-wan-mode luci-app-zcop-dashboard luci-theme-zcop; do
             grep -qE "^${pkg} " "$man" && { echo "::error::unexpected package $pkg"; exit 1; } || true
           done
 
@@ -117,7 +133,7 @@ jobs:
           tag="immortal-ubootmod-$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$tag" \
-            --notes "ImmortalWrt R6 (zcop) default image for the CR880x ubootmod layout. Conflict-free default LAN 192.168.10.1 + DHCP (the gateway uses 192.168.2.1 and the ONT uses 192.168.1.1); both radios open. Board profile and wireless defaults follow zcop. ART partition renamed to 0:art so the zcop ath11k caldata extractor finds it. Dashboard/theme and iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n and keep the unit isolated from the main LAN until configured."
+            --notes "ImmortalWrt kernel/NSS tree for the CR880x ubootmod layout with the official LuCI frontend (Argon theme, standard status/network pages); the zcop dashboard and theme are removed. Pure-AP defaults: static management 192.168.2.1, no DHCP/RA server on LAN, WAN proto none (clients obtain addressing from the upstream router); use a static 192.168.2.x address on the PC for first access and give each AP a unique address before joining a LAN whose gateway is also 192.168.2.1. ART partition renamed to 0:art so the zcop ath11k caldata extractor finds it. 5G defaults to 36/HE80; 802.11k/v (RRM, beacon/neighbour reports, BSS transition) are enabled on both radios, and the full 802.11r option group appears once WPA2/WPA3 is configured. NSS IRQ affinity is capped to the two available CPU cores and the timezone is Asia/Shanghai. A Status -> NSS page reports firmware, core load, ECM flows, QinQ nodes and temperatures. Usteer is localized as 漫游管理. iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n. The root password is intentionally unset; set one on first login."
           out=bin/targets/qualcommax/ipq50xx
           files=()
           while IFS= read -r f; do files+=("$f"); done < <(

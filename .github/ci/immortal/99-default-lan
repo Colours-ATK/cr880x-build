@@ -1,7 +1,0 @@
-#!/bin/sh
-# Avoid both the upstream gateway (192.168.2.1) and the ONT web UI
-# (192.168.1.1) on this site; use an isolated management subnet instead.
-uci -q set network.lan.ipaddr='192.168.10.1'
-uci -q set network.lan.netmask='255.255.255.0'
-uci -q commit network
-exit 0

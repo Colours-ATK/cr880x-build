@@ -1,0 +1,11 @@
+{
+	"luci-app-nss": {
+		"description": "NSS data plane status",
+		"read": {
+			"file": {
+				"/usr/sbin/nss-status": [ "exec" ]
+			}
+		},
+		"write": {}
+	}
+}

@@ -1,0 +1,13 @@
+{
+	"admin/status/nss": {
+		"title": "NSS 状态",
+		"order": 25,
+		"action": {
+			"type": "view",
+			"path": "nss/status"
+		},
+		"depends": {
+			"acl": [ "luci-app-nss" ]
+		}
+	}
+}

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Pure-AP defaults for the CR880x ubootmod image.
+# The ONT web UI occupies 192.168.1.1, so the AP is reached on 192.168.2.1.
+# NOTE: give every AP a unique address before bridging it into a LAN whose
+# gateway already uses 192.168.2.1.
+uci -q set network.lan.ipaddr='192.168.2.1'
+uci -q set network.lan.netmask='255.255.255.0'
+# No routed uplink on a pure AP; the wired backhaul is a bridge member.
+uci -q set network.wan.proto='none'
+uci -q set network.wan6.proto='none'
+uci -q commit network
+
+# Clients get DHCP/RA from the upstream router once the AP is bridged to it;
+# running our own servers would create a second DHCP and a second RA domain.
+uci -q set dhcp.lan.ignore='1'
+uci -q set dhcp.lan.ra='disabled'
+uci -q set dhcp.lan.dhcpv6='disabled'
+uci -q set dhcp.lan.ndp='disabled'
+uci -q commit dhcp
+
+# Offline APs have no NTP source, but the timezone must still match the site.
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+uci -q commit system
+exit 0

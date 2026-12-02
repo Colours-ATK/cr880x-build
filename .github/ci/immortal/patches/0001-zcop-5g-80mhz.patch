@@ -1,0 +1,16 @@
+--- a/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
++++ b/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
+@@ -24,10 +24,10 @@
+ 	first_5g="$dev"
+ done
+ 
+-# For CR881x shipping defaults, prefer non-DFS 160 MHz on upper 5 GHz block.
++# For CR881x shipping defaults, use a conservative non-DFS 80 MHz block.
+ if [ -n "$first_5g" ]; then
+-	uci -q set "wireless.${first_5g}.channel=149"
+-	uci -q set "wireless.${first_5g}.htmode=HE160"
++	uci -q set "wireless.${first_5g}.channel=36"
++	uci -q set "wireless.${first_5g}.htmode=HE80"
+ fi
+ 
+ uci -q commit wireless
