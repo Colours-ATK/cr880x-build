@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           cp "${CI_DIR}/dts/ipq5000-ax3000.dts" src/target/linux/qualcommax/dts/ipq5000-ax3000.dts
           cat "${CI_DIR}/ubootmod-device.mk" >> src/target/linux/qualcommax/image/ipq50xx.mk
-          install -D -m 0755 "${CI_DIR}/99-default-lan" src/files/etc/uci-defaults/99-default-lan
+          install -D -m 0644 "${CI_DIR}/wireless" src/files/etc/config/wireless
           cp "${CI_DIR}/cr880x_ubootmod_default.config" src/.config
 
       - name: Feeds
@@ -98,7 +98,7 @@ jobs:
           ls -l "$out"
           fw=$(ls "$out"/*squashfs-sysupgrade.bin | head -1)
           tar -xOf "$fw" --wildcards '*CONTROL' | tee /tmp/control
-          grep -qx 'BOARD=xiaomi_redmi-ax3000-ubootmod' /tmp/control
+          grep -qx 'BOARD=redmi_ax3000' /tmp/control
           man=$(ls "$out"/*.manifest | head -1)
           for pkg in iperf3 usteer luci-app-usteer luci-app-zcop-dashboard luci-theme-zcop; do
             grep -qE "^${pkg} " "$man" || { echo "::error::missing package $pkg"; exit 1; }
@@ -116,7 +116,7 @@ jobs:
           tag="immortal-ubootmod-$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$tag" \
-            --notes "ImmortalWrt R6 (zcop) default image for the CR880x ubootmod layout. LAN 192.168.1.1 + DHCP; both radios open. Dashboard/theme and iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n and keep the unit isolated from the main LAN until configured."
+            --notes "ImmortalWrt R6 (zcop) default image for the CR880x ubootmod layout. zcop default LAN 192.168.2.1 + DHCP; both radios open. Dashboard/theme and iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n and keep the unit isolated from the main LAN until configured."
           out=bin/targets/qualcommax/ipq50xx
           files=()
           while IFS= read -r f; do files+=("$f"); done < <(
