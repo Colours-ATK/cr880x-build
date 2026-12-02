@@ -2,7 +2,7 @@ define Device/xiaomi_redmi-ax3000-ubootmod
 	$(call Device/redmi_ax3000_nss)
 	DEVICE_VENDOR := Xiaomi
 	DEVICE_MODEL := Redmi AX3000
-	DEVICE_VARIANT := M81 (single rootfs layout)
+	DEVICE_VARIANT := ubootmod (single rootfs layout)
 	DEVICE_ALT0_VENDOR := Xiaomi
 	DEVICE_ALT0_MODEL := CR8806
 	DEVICE_ALT0_VARIANT := M79 (single rootfs layout)
@@ -14,8 +14,8 @@ define Device/xiaomi_redmi-ax3000-ubootmod
 	DEVICE_ALT2_VARIANT := M79 (single rootfs layout)
 	DEVICE_DTS := ipq5000-ax3000-nss
 	DEVICE_DTS_CONFIG := config@mp02.1
-	BOARD_NAME := xiaomi_redmi-ax3000-ubootmod
-	SUPPORTED_DEVICES := xiaomi,redmi-ax3000-ubootmod
+	BOARD_NAME := redmi_ax3000
+	SUPPORTED_DEVICES := redmi,ax3000 xiaomi,redmi-ax3000-ubootmod
 	NAND_SIZE := 128m
 	DEVICE_PACKAGES += -luci-app-cr881x-wan-mode -kmod-qca-nss-drv-pppoe \
 		iperf3 usteer luci-app-usteer
