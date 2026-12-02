@@ -69,11 +69,15 @@ for s in dnsmasq odhcpd sqm; do
 	[ -x "/etc/init.d/$s" ] && { "/etc/init.d/$s" stop; "/etc/init.d/$s" disable; }
 done
 
-# usteer keeps hostapd's 11k neighbor list filled from the other AP; the two
-# policy values are the documented knobs: a signal-difference threshold enables
-# steering with hysteresis, a longer kick delay keeps the kick a last resort.
+# usteer keeps hostapd's 11k neighbor list filled from the other AP. Only four
+# documented knobs are set on top of the package defaults: a signal-difference
+# threshold (0 disables AP steering entirely), a scan trigger for weak clients
+# (both roam_scan_snr and roam_trigger_snr at 0 skip the roam check), a scan
+# timeout so an unresponsive client is never kicked, and a kick grace period.
 uci -q set usteer.@usteer[0].enabled='1'
 uci -q set usteer.@usteer[0].signal_diff_threshold='8'
+uci -q set usteer.@usteer[0].roam_scan_snr='-75'
+uci -q set usteer.@usteer[0].roam_scan_timeout='15000'
 uci -q set usteer.@usteer[0].roam_kick_delay='30000'
 uci -q commit usteer
 
