@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# Cap the CPU at 1008 MHz (the board's other step is 1296 MHz, which the
+# NSS build runs hot). Runs after the tree's cpulimit service (START=19).
+
+START=20
+
+start() {
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		echo 1008000 > "$p/scaling_max_freq" 2>/dev/null
+	done
+}
