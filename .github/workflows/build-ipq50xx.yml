@@ -1,3 +1,4 @@
+# imported build tree
 name: Build ipq50xx
 
 # Builds the sysupgrade images for every qualcommax/ipq50xx board, in two memory groups,
