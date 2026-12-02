@@ -1,0 +1,83 @@
+#!/bin/sh
+# AP profile for CR8806 / CR8809 (M79A, board xiaomi,redmi-ax3000-ubootmod).
+# One image serves both, so the unit is identified by its LAN MAC (fw_printenv eth1addr):
+#   c8:bf:4c:* -> CR8806, bedroom,    192.168.2.2, ch64
+#   24:cf:24:* -> CR8809, living room,192.168.2.3, ch36
+# Runs once on first boot; the uci changes stay in the overlay.
+# The Wi-Fi key and the root password are not in the image: set them in LuCI,
+# or put the key in /etc/ap-key (one line) before flashing.
+
+. /lib/functions.sh
+
+[ "$(board_name)" = "xiaomi,redmi-ax3000-ubootmod" ] || exit 0
+
+mac="$(fw_printenv eth1addr 2>/dev/null | cut -d= -f2)"
+[ -n "$mac" ] || mac="$(cat /sys/class/net/eth1/address 2>/dev/null)"
+case "$mac" in
+c8:bf:4c:*) model=CR8806; hostname=CR8806-AP; ip=192.168.2.2; channel=64 ;;
+24:cf:24:*) model=CR8809; hostname=CR8809-AP; ip=192.168.2.3; channel=36 ;;
+*) exit 0 ;;
+esac
+
+# nasid = the 5 GHz BSSID, which is the LAN MAC with the last byte incremented
+last="$(printf '%s' "$mac" | cut -d: -f6)"
+nasid="$(printf '%s' "$mac" | cut -d: -f1-5):$(printf '%02x' $(( (0x$last + 1) & 0xff )))"
+
+uci -q set system.@system[0].hostname="$hostname"
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+uci -q set system.@system[0].log_size='32'
+uci -q commit system
+
+uci -q set network.lan.ipaddr="$ip/24"
+uci -q set network.lan.gateway='192.168.2.1'
+uci -q set network.lan.dns='192.168.2.1'
+uci -q set network.wan.proto='none'
+uci -q delete network.wan6
+uci -q commit network
+
+# 5 GHz only; ch64 is DFS, noscan skips the CAC wait
+uci -q set wireless.radio0.disabled='1'
+uci -q set wireless.default_radio0.disabled='1'
+uci -q set wireless.radio1.disabled='0'
+uci -q set wireless.radio1.country='CN'
+uci -q set wireless.radio1.channel="$channel"
+uci -q set wireless.radio1.htmode='HE80'
+uci -q set wireless.radio1.txpower='23'
+uci -q set wireless.radio1.noscan='1'
+uci -q set wireless.default_radio1.ssid='Redmi_AC2100_5G'
+uci -q set wireless.default_radio1.ieee80211k='1'
+uci -q set wireless.default_radio1.rrm_neighbor_report='1'
+uci -q set wireless.default_radio1.rrm_beacon_report='1'
+uci -q set wireless.default_radio1.bss_transition='1'
+uci -q set wireless.default_radio1.ieee80211r='1'
+uci -q set wireless.default_radio1.mobility_domain='abcd'
+uci -q set wireless.default_radio1.ft_over_ds='1'
+uci -q set wireless.default_radio1.ft_psk_generate_local='1'
+uci -q set wireless.default_radio1.nasid="$nasid"
+uci -q set wireless.default_radio1.disassoc_low_ack='0'
+if [ -s /etc/ap-key ]; then
+	uci -q set wireless.default_radio1.key="$(head -n1 /etc/ap-key)"
+	uci -q set wireless.default_radio1.encryption='psk2'
+fi
+uci -q commit wireless
+
+# pure AP: the main router hands out the addresses
+uci -q set dhcp.lan.ignore='1'
+uci -q commit dhcp
+for s in dnsmasq odhcpd sqm; do
+	[ -x "/etc/init.d/$s" ] && { "/etc/init.d/$s" stop; "/etc/init.d/$s" disable; }
+done
+
+# usteer keeps hostapd's 11k neighbor list filled from the other AP
+uci -q set usteer.@usteer[0].enabled='1'
+uci -q commit usteer
+
+# self-healing watchdog: reload the radio or reboot on a sustained leak
+mkdir -p /etc/crontabs
+grep -q ap-healthcheck /etc/crontabs/root 2>/dev/null ||
+	echo '*/5 * * * * /usr/sbin/ap-healthcheck' >> /etc/crontabs/root
+
+logger -t ap-profile "$model ($mac): $ip, ch$channel, nasid $nasid"
+
+exit 0
