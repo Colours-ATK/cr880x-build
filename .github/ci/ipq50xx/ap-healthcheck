@@ -1,0 +1,98 @@
+#!/bin/sh
+# ap-healthcheck - keep the AP alive unattended (run every 5 min from cron).
+# Thresholds sit far below the real working set (a busy AP keeps 15-20 MB
+# free), and every action needs the condition to hold for several runs, so a
+# transient dip cannot kick the radio or reboot the box. Events go to syslog
+# only, so logging never wears the flash.
+
+log() { logger -t ap-health "$*"; }
+
+LOW_RELOAD=12000   # kB free: reload the radio
+LOW_REBOOT=8000    # kB free: reboot the box
+STREAK=3           # consecutive runs before acting
+
+mem_avail_kb() {
+	awk '/^MemAvailable:/ { printf "%d", $2 }' /proc/meminfo 2>/dev/null
+}
+
+num() {
+	case "$1" in
+	''|*[!0-9]*) echo 0 ;;
+	*) echo "$1" ;;
+	esac
+}
+
+bump() {
+	# $1 = counter file, returns the new streak
+	f="/tmp/ap-$1"
+	n=$(num "$(cat "$f" 2>/dev/null)")
+	n=$((n + 1))
+	echo "$n" > "$f"
+	echo "$n"
+}
+
+reset() { rm -f "/tmp/ap-$1" 2>/dev/null; }
+
+# "wifi reload" only re-applies an unchanged config, which leaves a broken
+# interface broken; the interface has to be recreated. usteer refills the 11k
+# neighbor list afterwards.
+reload_wireless() {
+	log "recreating phy1-ap0"
+	wifi down
+	sleep 5
+	wifi up
+	sleep 20
+}
+
+v=$(num "$(mem_avail_kb)")
+log "mem=${v}kB ifaces=$(iw dev 2>/dev/null | grep -c Interface)"
+
+# 1) the radio interface is gone -> recreate it right away
+if ! iw dev phy1-ap0 info >/dev/null 2>&1; then
+	log "phy1-ap0 missing"
+	reload_wireless
+fi
+
+# 1b) the interface exists but hostapd does not beacon (a radar event can
+#     leave the BSS disabled) -> act only after 3 runs (15 min)
+info="$(iw dev phy1-ap0 info 2>/dev/null)"
+if [ -n "$info" ]; then
+	if printf '%s\n' "$info" | grep -q '^[[:space:]]*ssid '; then
+		reset nossid
+	else
+		n=$(bump nossid)
+		if [ "$n" -ge "$STREAK" ]; then
+			log "phy1-ap0 up but no ssid for ${n} runs"
+			reload_wireless
+			reset nossid
+		fi
+	fi
+fi
+
+# 2) memory pressure, debounced
+if [ "$v" -gt 0 ] && [ "$v" -lt "$LOW_RELOAD" ]; then
+	n=$(bump mem)
+	if [ "$n" -ge "$STREAK" ]; then
+		log "memory ${v}kB for ${n} runs"
+		reload_wireless
+		reset mem
+		v=$(num "$(mem_avail_kb)")
+		n=$(bump mem)
+		if [ "$v" -gt 0 ] && [ "$v" -lt "$LOW_REBOOT" ] && [ "$n" -ge "$STREAK" ]; then
+			log "memory ${v}kB after reload, rebooting"
+			reboot
+		fi
+		reset mem
+	fi
+else
+	reset mem
+fi
+
+# 3) temperature: report only, never act
+for z in /sys/class/thermal/thermal_zone*; do
+	t=$(cat "$z/temp" 2>/dev/null)
+	n=$(cat "$z/type" 2>/dev/null)
+	if [ -n "$t" ] && [ "$t" -gt 85000 ] 2>/dev/null; then
+		log "thermal ${n}=${t}"
+	fi
+done
