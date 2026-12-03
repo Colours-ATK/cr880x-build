@@ -68,12 +68,6 @@ uci -q set system.led_wan.dev='wan'
 uci -q delete system.led_wan.port_mask
 uci -q commit system
 
-# CPU OPP policy: 0.8 GHz floor, 1.008 GHz default max, 1.2 GHz optional.
-# 1.2 GHz is preserved in the OPP table; raise scaling_max_freq to 1200000 only
-# when a workload genuinely needs it.
-if [ -e /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies ]; then
-	echo schedutil > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || true
-	echo 800000 > /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 2>/dev/null || true
-	echo 1008000 > /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null || true
-fi
+# IPQ5018 has no runtime frequency scaling; the single 1.008 GHz OPP is
+# left at the kernel default (official OpenWrt behaviour).
 exit 0

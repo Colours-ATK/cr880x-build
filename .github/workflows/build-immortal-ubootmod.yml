@@ -65,9 +65,9 @@ jobs:
           grep -q "mediaurlbase '/luci-static/argon'" src/files/etc/config/luci
           grep -q 'channel=149' src/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
           grep -q 'HE160' src/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
-          install -D -m 0644 "${CI_DIR}/patches/0004-ipq5018-cpu-opp-3states.patch" \
-            src/target/linux/qualcommax/patches-6.18/0919-arm64-dts-qcom-ipq5018-add-800-1008-opps.patch
-          test -f src/target/linux/qualcommax/patches-6.18/0919-arm64-dts-qcom-ipq5018-add-800-1008-opps.patch
+          test -f src/target/linux/qualcommax/patches-6.18/0912-arm64-dts-qcom-ipq5018-remove-cpufreq-scaling.patch
+          rm -f src/target/linux/qualcommax/patches-6.18/0918-arm64-dts-qcom-ipq5018-set-cpu-opp-to-1.2GHz.patch
+          test ! -e src/target/linux/qualcommax/patches-6.18/0918-arm64-dts-qcom-ipq5018-set-cpu-opp-to-1.2GHz.patch
           cp "${CI_DIR}/cr880x_ubootmod_default.config" src/.config
 
       - name: Feeds
@@ -135,7 +135,7 @@ jobs:
           tag="immortal-ubootmod-$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$tag" \
-            --notes "ImmortalWrt kernel/NSS tree for the CR880x ubootmod layout with the official LuCI frontend (Argon theme, standard status/network pages); the zcop dashboard and theme are removed. Pure-AP defaults: static management 192.168.2.1, no DHCP/RA server on LAN, WAN proto none (clients obtain addressing from the upstream router); use a static 192.168.2.x address on the PC for first access and give each AP a unique address before joining a LAN whose gateway is also 192.168.2.1. ART partition renamed to 0:art so the zcop ath11k caldata extractor finds it. 5G defaults follow zcop US: 149/HE160; 802.11k/v (RRM, beacon/neighbour reports, BSS transition) are enabled on both radios, and 802.11r is preconfigured for the WPA2/WPA3 mixed SSID (default key 123456780; change it in production). U-APSD is disabled (measured winner) and TWT stays enabled. WAN is a br-lan member; the WAN LED uses netdev; IGMP/MLD snooping is on; NTP uses China sources with the main-router gateway 192.168.1.1. NSS firmware is 12.5; NSS IRQ affinity is capped to the two available CPU cores and the timezone is Asia/Shanghai. A Status -> NSS page reports firmware, core load, ECM flows, QinQ nodes and temperatures. Usteer is localized as 漫游管理. iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n. The root password is intentionally unset; set one on first login."
+            --notes "ImmortalWrt kernel/NSS tree for the CR880x ubootmod layout with the official LuCI frontend (Argon theme, standard status/network pages); the zcop dashboard and theme are removed. Pure-AP defaults: static management 192.168.2.1, no DHCP/RA server on LAN, WAN proto none (clients obtain addressing from the upstream router); use a static 192.168.2.x address on the PC for first access and give each AP a unique address before joining a LAN whose gateway is also 192.168.2.1. ART partition renamed to 0:art so the zcop ath11k caldata extractor finds it. 5G defaults follow zcop US: 149/HE160; 802.11k/v (RRM, beacon/neighbour reports, BSS transition) are enabled on both radios, and 802.11r is preconfigured for the WPA2/WPA3 mixed SSID (default key 123456780; change it in production). U-APSD is disabled (measured winner) and TWT stays enabled. WAN is a br-lan member; the WAN LED uses netdev; IGMP/MLD snooping is on; NTP uses China sources with the main-router gateway 192.168.1.1. NSS firmware is 12.5; the CPU runs at the official 1.008 GHz single operating point (IPQ5018 has no runtime frequency scaling, so zcop's 1.2 GHz overclock patch is not applied); NSS IRQ affinity is capped to the two available CPU cores and the timezone is Asia/Shanghai. A Status -> NSS page reports firmware, core load, ECM flows, QinQ nodes and temperatures. Usteer is localized as 漫游管理. iperf3 kept; NSS WAN QoS, PPPoE, WAN mode and SQM/BBR omitted. Flash with sysupgrade -n. The root password is intentionally unset; set one on first login."
           out=bin/targets/qualcommax/ipq50xx
           files=()
           while IFS= read -r f; do files+=("$f"); done < <(
