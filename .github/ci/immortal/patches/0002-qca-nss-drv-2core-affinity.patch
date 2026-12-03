@@ -1,14 +1,14 @@
 --- a/qca-nss-drv/files/qca-nss-drv.init
 +++ b/qca-nss-drv/files/qca-nss-drv.init
-@@ -86,7 +86,10 @@
-     $enable_log && {
-       log_msg "$irq_name" "$affinity" "$occurrence" "$irq"
-     }
+@@ -83,9 +83,11 @@
+-    $enable_log && {
+-      log_msg "$irq_name" "$affinity" "$occurrence" "$irq"
+-    }
 -    bitmask=$(cpus_to_bitmask "$affinity") && echo "$bitmask" > /proc/irq/"$irq"/smp_affinity
 +    bitmask=$(cpus_to_bitmask "$affinity") || continue
 +    ncpu=$(grep -c '^processor' /proc/cpuinfo)
 +    [ "$bitmask" -le $(( (1 << ncpu) - 1 )) ] || continue
++    $enable_log && log_msg "$irq_name" "$affinity" "$occurrence" "$irq"
 +    echo "$bitmask" > /proc/irq/"$irq"/smp_affinity
    done
  }
- 
