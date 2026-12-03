@@ -5,9 +5,18 @@
 # gateway already uses 192.168.2.1.
 uci -q set network.lan.ipaddr='192.168.2.1'
 uci -q set network.lan.netmask='255.255.255.0'
-# Main-router gateway/DNS for NTP/opkg. Change this if the AP is moved to a
-# LAN whose gateway is not 192.168.1.1.
-uci -q set network.lan.gateway='192.168.1.1'
+# The ONT/upstream is on 192.168.1.0/24 while management is 192.168.2.1/24.
+# netifd will not install a default route through a gateway outside the
+# interface subnet, so add the upstream on-link route first, then the default
+# route explicitly. Change both if the deployment gateway is not 192.168.1.1.
+uci -q delete network.lan.gateway
+uci -q set network.upstream=route
+uci -q set network.upstream.interface='lan'
+uci -q set network.upstream.target='192.168.1.0/24'
+uci -q set network.upstream_default=route
+uci -q set network.upstream_default.interface='lan'
+uci -q set network.upstream_default.target='0.0.0.0/0'
+uci -q set network.upstream_default.gateway='192.168.1.1'
 uci -q set network.lan.dns='192.168.1.1'
 # IGMP/MLD snooping keeps multicast (mDNS/IPTV) from flooding the 2.4G/5G airtime.
 uci -q set network.@device[0].igmp_snooping='1'
