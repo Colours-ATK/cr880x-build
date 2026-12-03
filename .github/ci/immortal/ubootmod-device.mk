@@ -17,7 +17,8 @@ define Device/xiaomi_redmi-ax3000-ubootmod
 	BOARD_NAME := redmi_ax3000
 	SUPPORTED_DEVICES := redmi,ax3000 xiaomi,redmi-ax3000-ubootmod
 	NAND_SIZE := 128m
-	DEVICE_PACKAGES += -luci-app-cr881x-wan-mode -kmod-qca-nss-drv-pppoe \
+	DEVICE_PACKAGES += -luci-app-cr881x-wan-mode -luci-app-zcop-dashboard \
+		-luci-theme-zcop -kmod-qca-nss-drv-pppoe \
 		iperf3 usteer luci-app-usteer
 endef
 TARGET_DEVICES += xiaomi_redmi-ax3000-ubootmod
