@@ -36,13 +36,14 @@ uci -q set dhcp.lan.dhcpv6='disabled'
 uci -q set dhcp.lan.ndp='disabled'
 uci -q commit dhcp
 
-# Wireless: zcop US profile. zcop's 96 script sets 5G 149/HE160; keep it.
+# Wireless: zcop US profile. 5G stays on 149 but at HE80: the 149/HE160 default
+# overlaps the 80 MHz upstream channel and the 802.11s mesh link shares this radio.
 # U-APSD=0 is the measured winner (722/869 vs 669/777); TWT stays enabled.
 # 11r options are ready for the WPA2/WPA3 SSID used in production.
 uci -q set wireless.radio0.country='US'
 uci -q set wireless.radio1.country='US'
 uci -q set wireless.radio1.channel='149'
-uci -q set wireless.radio1.htmode='HE160'
+uci -q set wireless.radio1.htmode='HE80'
 uci -q set wireless.default_radio0.uapsd='0'
 uci -q set wireless.default_radio1.uapsd='0'
 uci -q set wireless.radio0.he_twt_responder='1'

@@ -24,7 +24,7 @@ config wifi-device 'radio1'
 	option path 'platform/soc@0/b00a040.wifi'
 	option band '5g'
 	option channel '149'
-	option htmode 'HE160'
+	option htmode 'HE80'
 	option country 'US'
 	option disabled '0'
 
@@ -38,4 +38,17 @@ config wifi-iface 'default_radio1'
 	option rrm_neighbor_report '1'
 	option rrm_beacon_report '1'
 	option bss_transition '1'
+	option disabled '0'
+
+# 802.11s 回程链路：需要内核侧 CONFIG_ATH11K_NSS_MESH_SUPPORT 才能创建 MESH vdev。
+# 两台设备使用相同 mesh_id 与密钥即可自动建链；mesh 接口并入 br-lan，
+# 因此回程是二层透明延伸（与 AP 同一网段，漫游连续）。
+config wifi-iface 'mesh'
+	option device 'radio1'
+	option network 'lan'
+	option mode 'mesh'
+	option mesh_id 'CR880X-MESH'
+	option encryption 'sae'
+	option key 'cr880xmesh'
+	option mesh_fwding '1'
 	option disabled '0'
