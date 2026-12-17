@@ -1,0 +1,18 @@
+{
+	"luci-app-nss-qos": {
+		"description": "NSS WAN QoS settings",
+		"read": {
+			"file": {
+				"/usr/sbin/nss-wan-qos-status": [ "exec" ]
+			},
+			"uci": {
+				"nss_wan_qos": [ "read" ]
+			}
+		},
+		"write": {
+			"uci": {
+				"nss_wan_qos": [ "write" ]
+			}
+		}
+	}
+}

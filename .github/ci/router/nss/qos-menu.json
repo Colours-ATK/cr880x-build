@@ -1,0 +1,13 @@
+{
+	"admin/network/nss_qos": {
+		"title": "NSS WAN QoS",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "nss/qos"
+		},
+		"depends": {
+			"acl": [ "luci-app-nss-qos" ]
+		}
+	}
+}

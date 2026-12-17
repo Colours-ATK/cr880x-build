@@ -1,0 +1,17 @@
+#!/bin/sh
+# nss-wan-qos-status: show nss_wan_qos config and the qdiscs installed by
+# /usr/libexec/nss-wan-qos (WAN conduit + NSS IFB).
+
+uci -q get nss_wan_qos.wan.enabled >/dev/null 2>&1 || { echo "(nss_wan_qos config missing)"; exit 0; }
+
+echo "config: enabled=$(uci -q get nss_wan_qos.wan.enabled) upload=$(uci -q get nss_wan_qos.wan.upload)kbit download=$(uci -q get nss_wan_qos.wan.download)kbit"
+if [ -r /var/run/nss-wan-qos/settings ]; then
+	echo "active: $(cat /var/run/nss-wan-qos/settings)"
+fi
+echo
+echo "== tc qdisc dev eth0 =="
+tc qdisc show dev eth0 2>&1
+echo
+echo "== tc qdisc dev ifb-nss-wan =="
+tc qdisc show dev ifb-nss-wan 2>&1
+exit 0

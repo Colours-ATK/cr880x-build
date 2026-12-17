@@ -11,12 +11,16 @@ uci -q set network.@device[0].igmp_snooping='1'
 uci -q commit network
 
 # Wireless: same profile as the pure-AP/mesh image. 96-cr881x-wifi-he160-defaults
-# runs first (US + 149/HE160); this pins the 149/HE80 block, U-APSD=0 (measured
-# winner), TWT=1, WPA2/WPA3 mixed and 11r ready for a second AP/mesh node.
+# runs first (US + 149/HE160); this pins the 36/HE80 block with noscan=1
+# (no chanlist: hostapd's channel-list scan may swap primary to 40 when it sees
+# neighbour beacons, which collapsed the iPhone uplink to low MCS in testing),
+# U-APSD=0 (measured winner), TWT=1, WPA2/WPA3 mixed and 11r ready for a
+# second AP/mesh node.
 uci -q set wireless.radio0.country='US'
 uci -q set wireless.radio1.country='US'
-uci -q set wireless.radio1.channel='149'
+uci -q set wireless.radio1.channel='36'
 uci -q set wireless.radio1.htmode='HE80'
+uci -q set wireless.radio1.noscan='1'
 uci -q set wireless.default_radio0.uapsd='0'
 uci -q set wireless.default_radio1.uapsd='0'
 uci -q set wireless.radio0.he_twt_responder='1'
