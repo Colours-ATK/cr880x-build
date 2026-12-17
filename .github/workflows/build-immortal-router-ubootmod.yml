@@ -1,0 +1,156 @@
+name: Build ImmortalWrt ubootmod router
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-immortal-router-ubootmod.yml'
+      - '.github/ci/router/**'
+
+permissions:
+  contents: write
+
+env:
+  ZCOP_SHA: 61c3505670f6e0c48ca8fd1a00026744617f6aa6
+  CI_DIR: ${{ github.workspace }}/.github/ci/router
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update || true
+          sudo apt-get install -y bzip2 g++ gawk gcc git glibc-source libncurses-dev make rsync autoconf libtool pkg-config
+          for url in https://ftp.gnu.org/gnu/automake/automake-1.17.tar.xz \
+                     https://mirrors.kernel.org/gnu/automake/automake-1.17.tar.xz; do
+            if curl -fsSL "$url" -o /tmp/automake-1.17.tar.xz; then break; fi
+          done
+          tar -C /tmp -xf /tmp/automake-1.17.tar.xz
+          ( cd /tmp/automake-1.17 && ./configure --prefix=/usr/local >/dev/null && make -j"$(nproc)" >/dev/null && sudo make install >/dev/null )
+          automake-1.17 --version | head -1
+
+      - name: Checkout overlay
+        uses: actions/checkout@v7
+
+      - name: Clone zcop ImmortalWrt
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/zcop/immortalwrt.git src
+          git -C src checkout "$ZCOP_SHA"
+          git -C src log -1 --oneline
+
+      - name: Apply ubootmod router overlay
+        run: |
+          set -euo pipefail
+          cp "${CI_DIR}/dts/ipq5000-ax3000.dts" src/target/linux/qualcommax/dts/ipq5000-ax3000.dts
+          cat "${CI_DIR}/ubootmod-device.mk" >> src/target/linux/qualcommax/image/ipq50xx.mk
+          install -D -m 0755 "${CI_DIR}/99-cr880x-router-defaults" src/files/etc/uci-defaults/99-cr880x-router-defaults
+          install -D -m 0644 "${CI_DIR}/wireless" src/files/etc/config/wireless
+          install -D -m 0755 "${CI_DIR}/nss/nss-status" src/files/usr/sbin/nss-status
+          install -D -m 0644 "${CI_DIR}/nss/status.js" src/files/www/luci-static/resources/view/nss/status.js
+          install -D -m 0644 "${CI_DIR}/nss/menu.json" src/files/usr/share/luci/menu.d/luci-app-nss.json
+          install -D -m 0644 "${CI_DIR}/nss/acl.json" src/files/usr/share/rpcd/acl.d/luci-app-nss.json
+          grep -q 'channel=149' src/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
+          grep -q 'HE160' src/target/linux/qualcommax/ipq50xx/base-files/etc/uci-defaults/96-cr881x-wifi-he160-defaults
+          test -f src/target/linux/qualcommax/patches-6.18/0912-arm64-dts-qcom-ipq5018-remove-cpufreq-scaling.patch
+          rm -f src/target/linux/qualcommax/patches-6.18/0918-arm64-dts-qcom-ipq5018-set-cpu-opp-to-1.2GHz.patch
+          test ! -e src/target/linux/qualcommax/patches-6.18/0918-arm64-dts-qcom-ipq5018-set-cpu-opp-to-1.2GHz.patch
+          cp "${CI_DIR}/cr880x_ubootmod_router.config" src/.config
+
+      - name: Feeds
+        run: |
+          set -euo pipefail
+          cd src
+          sed -i 's#^src-git luci https://github.com/immortalwrt/luci.git$#src-git luci https://github.com/immortalwrt/luci.git^6839c87b4da0e8274ab6c0948e688c26447c1547#' feeds.conf.default
+          grep -q 'luci.git^6839c87' feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          git -C feeds/luci apply "${CI_DIR}/patches/0003-luci-usteer-zh-name.patch"
+          git -C feeds/nss apply "${CI_DIR}/patches/0002-qca-nss-drv-2core-affinity.patch"
+          grep -A1 '^msgid "Usteer"$' feeds/luci/applications/luci-app-usteer/po/zh_Hans/usteer.po \
+            | grep -q '漫游管理'
+          grep -q 'ncpu=' feeds/nss/qca-nss-drv/files/qca-nss-drv.init
+
+      - name: Assemble .config
+        run: |
+          set -euo pipefail
+          cd src
+          make defconfig
+          grep -qx 'CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config
+          grep -qx 'CONFIG_NSS_FIRMWARE_VERSION_12_5=y' .config
+          for sym in iperf3 luci-theme-bootstrap usteer luci-app-usteer nss-wan-qos kmod-qca-nss-drv-pppoe; do
+            grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config || { echo "::error::missing $sym"; exit 1; }
+          done
+          for sym in luci-theme-argon luci-theme-zcop luci-app-zcop-dashboard luci-app-cr881x-wan-mode; do
+            grep -qE "^CONFIG_PACKAGE_${sym}=[ym]$" .config && { echo "::error::unexpected $sym"; exit 1; } || true
+          done
+          ./scripts/diffconfig.sh > diffconfig-router.txt
+          cp .config config-router.txt
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          cd src
+          if ! make -j"$(nproc)"; then
+            make -j1 V=s 2>&1 | tail -300
+            exit 1
+          fi
+
+      - name: Verify images and packages
+        run: |
+          set -euo pipefail
+          cd src
+          out=bin/targets/qualcommax/ipq50xx
+          ls -l "$out"
+          fw=$(ls "$out"/*squashfs-sysupgrade.bin | head -1)
+          tar -xOf "$fw" --wildcards '*CONTROL' | tee /tmp/control
+          grep -qx 'BOARD=redmi_ax3000' /tmp/control
+          man=$(ls "$out"/*.manifest | head -1)
+          for pkg in iperf3 luci-theme-bootstrap usteer luci-app-usteer nss-wan-qos kmod-qca-nss-drv-pppoe; do
+            grep -qE "^${pkg} " "$man" || { echo "::error::missing package $pkg"; exit 1; }
+          done
+          for pkg in luci-theme-argon luci-theme-zcop luci-app-zcop-dashboard luci-app-cr881x-wan-mode; do
+            grep -qE "^${pkg} " "$man" && { echo "::error::unexpected package $pkg"; exit 1; } || true
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd src
+          tag="immortal-router-ubootmod-$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes "ImmortalWrt kernel/NSS tree for the CR880x ubootmod layout, MAIN-ROUTER edition (separate from the pure-AP/mesh image). Wired WAN on eth0/wan runs DHCP + DHCPv6 against the upstream ONT; LAN is 192.168.10.1/24 with the stock DHCP server (.100-.249). Upstream zcop redmi_ax3000_nss package set is kept (NSS WAN QoS, PPPoE offload, nss-wan-qos); NSS firmware 12.5; CPU at the official 1.008 GHz single operating point (zcop 1.2 GHz overclock patch removed); NSS IRQ affinity capped to the two CPU cores. Official LuCI with the default bootstrap theme; zcop dashboard/theme removed. Wireless follows the AP/mesh image: 2.4G ch1/HE20, 5G 149/HE80 (after zcop 96 defaults set US + 149/HE160), SSID ImmortalWrt with WPA2/WPA3 mixed (default key 123456780; change it in production), 802.11k/r/v + 11r preconfigured, U-APSD disabled, TWT enabled, 802.11s mesh interface kept (mesh_id CR880X-MESH, sae) for a future second AP. Usteer (漫游管理) and its Chinese translation are kept; a Status -> NSS page reports firmware, core load, ECM flows, QinQ nodes and temperatures. WAN LED uses netdev; IGMP/MLD snooping on; NTP uses China sources; timezone Asia/Shanghai. Root password is intentionally unset; set one on first login and replace the default wireless key. Flash with sysupgrade -n."
+          out=bin/targets/qualcommax/ipq50xx
+          files=()
+          while IFS= read -r f; do files+=("$f"); done < <(
+            find "$out" -maxdepth 1 -type f \( -name '*sysupgrade.bin' -o -name '*factory.ubi' \
+              -o -name '*initramfs*' -o -name 'sha256sums' -o -name '*.manifest' \
+              -o -name 'config.buildinfo' \)
+          )
+          gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY"
+          echo "released $tag"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: immortal-router-ubootmod-default
+          path: |
+            src/bin/targets/qualcommax/ipq50xx/*sysupgrade.bin
+            src/bin/targets/qualcommax/ipq50xx/*factory.ubi
+            src/bin/targets/qualcommax/ipq50xx/*initramfs*
+            src/bin/targets/qualcommax/ipq50xx/sha256sums
+            src/bin/targets/qualcommax/ipq50xx/*.manifest

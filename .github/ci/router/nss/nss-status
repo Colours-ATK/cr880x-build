@@ -1,0 +1,103 @@
+#!/bin/sh
+# nss-status: one-shot health report for the ipq50xx NSS data plane used by
+# this image (qca-nss-dp + qca8k QinQ + ECM). Human-readable by default,
+# -j emits the JSON consumed by the LuCI status page.
+
+R=${NSS_STATUS_ROOT:-/}
+DRV=$R/sys/kernel/debug/qca-nss-drv/stats
+ECM=$R/sys/kernel/debug/ecm
+JSON=0
+[ "$1" = "-j" ] && JSON=1
+
+dmesg_out=$(dmesg 2>/dev/null)
+
+val() { awk -v k="$1" '$1 == k { print $3; exit }' "$2" 2>/dev/null; }
+
+nss_loaded=false
+[ -d "$R/sys/module/qca_nss_drv" ] && nss_loaded=true
+ecm_loaded=false
+[ -d "$R/sys/module/ecm" ] && ecm_loaded=true
+qinq_loaded=false
+[ -d "$R/sys/module/qca_nss_qinq" ] && qinq_loaded=true
+
+fw_version=$(printf '%s\n' "$dmesg_out" | sed -n 's/.*NSS fw version: //p' | tail -n 1)
+wifi_seen=$(printf '%s\n' "$dmesg_out" | grep -c 'NSS 256 MiB: active')
+
+# The ring buffer may evict the boot lines on a long-running box; cache the
+# facts we cannot re-read elsewhere.
+[ -n "$fw_version" ] && printf '%s\n' "$fw_version" > "$R/tmp/nss-fw-version" 2>/dev/null
+[ "$wifi_seen" -gt 0 ] && echo 1 > "$R/tmp/nss-wifi-offload" 2>/dev/null
+[ -z "$fw_version" ] && fw_version=$(cat "$R/tmp/nss-fw-version" 2>/dev/null)
+wifi_offload=$(cat "$R/tmp/nss-wifi-offload" 2>/dev/null)
+
+read -r core_min core_avg core_max <<EOF
+$(awk '/^[ \t]*[0-9]+%/ { line = $0 } END { gsub(/%/, "", line); print line }' "$DRV/cpu_load_ubi" 2>/dev/null)
+EOF
+
+if [ "$nss_loaded" = "true" ] && [ -n "$core_avg" ]; then
+	state=active
+elif [ "$nss_loaded" = "true" ]; then
+	state=stalled
+else
+	state=host
+fi
+
+ipv4_accel=$(cat "$ECM/ecm_nss_ipv4/accelerated_count" 2>/dev/null || echo 0)
+ipv6_accel=$(cat "$ECM/ecm_nss_ipv6/accelerated_count" 2>/dev/null || echo 0)
+mc_accel=$(( $(cat "$ECM/ecm_nss_ipv4/multicast_accelerated_count" 2>/dev/null || echo 0) + \
+	$(cat "$ECM/ecm_nss_ipv6/multicast_accelerated_count" 2>/dev/null || echo 0) ))
+
+ipv4_rx_pkts=$(val ipv4_rx_pkts "$DRV/ipv4")
+ipv4_rx_byts=$(val ipv4_rx_byts "$DRV/ipv4")
+ipv4_tcp_no_icme=$(val ipv4_tcp_no_icme "$DRV/ipv4")
+ipv4_udp_no_icme=$(val ipv4_udp_no_icme "$DRV/ipv4")
+n2h_rx_pkts=$(val n2h_rx_pkts "$DRV/n2h")
+n2h_rx_byts=$(val n2h_rx_byts "$DRV/n2h")
+n2h_tx_pkts=$(val n2h_tx_pkts "$DRV/n2h")
+n2h_tx_byts=$(val n2h_tx_byts "$DRV/n2h")
+
+qinq=$(printf '%s\n' "$dmesg_out" | sed -n \
+	's/.*qca-nss-qinq: \([a-z0-9]*\): vlan node if_num \([0-9]*\) svid \([0-9]*\) vid \([0-9]*\) parent \(-\{0,1\}[0-9]*\) phys_if \([0-9]*\).*/\1 \2 \3 \4 \5 \6/p' | \
+	awk '{ last[$1] = $0 } END { for (p in last) print last[p] }' | sort -k2,2n)
+[ -n "$qinq" ] && printf '%s\n' "$qinq" > "$R/tmp/nss-qinq" 2>/dev/null
+[ -z "$qinq" ] && qinq=$(cat "$R/tmp/nss-qinq" 2>/dev/null)
+qinq_json=$(printf '%s\n' "$qinq" | awk 'NF == 6 {
+	if (n++) printf ",";
+	printf "{\"port\":\"%s\",\"ifnum\":%s,\"svid\":%s,\"vid\":%s,\"parent\":%s,\"phys\":%s}", $1, $2, $3, $4, $5, $6
+}')
+
+temps_json=$(for z in "$R"/sys/class/thermal/thermal_zone*; do
+	[ -r "$z/type" ] || continue
+	t=$(cat "$z/temp" 2>/dev/null)
+	[ -n "$t" ] || continue
+	printf '{"name":"%s","temp":%s},' "$(cat "$z/type")" "$((t / 1000))"
+done | sed 's/,$//')
+
+if [ "$JSON" = "1" ]; then
+	printf '{'
+	printf '"state":"%s","nss_loaded":%s,"ecm_loaded":%s,"qinq_loaded":%s,' \
+		"$state" "$nss_loaded" "$ecm_loaded" "$qinq_loaded"
+	printf '"fw_version":"%s",' "$fw_version"
+	printf '"core":{"min":%s,"avg":%s,"max":%s},' "${core_min:-null}" "${core_avg:-null}" "${core_max:-null}"
+	printf '"wifi_offload":%s,' "$([ -n "$wifi_offload" ] && echo true || echo false)"
+	printf '"ecm":{"ipv4":%s,"ipv6":%s,"multicast":%s},' \
+		"${ipv4_accel:-0}" "${ipv6_accel:-0}" "$mc_accel"
+	printf '"ipv4":{"rx_pkts":%s,"rx_byts":%s,"tcp_no_icme":%s,"udp_no_icme":%s},' \
+		"${ipv4_rx_pkts:-0}" "${ipv4_rx_byts:-0}" "${ipv4_tcp_no_icme:-0}" "${ipv4_udp_no_icme:-0}"
+	printf '"n2h":{"rx_pkts":%s,"rx_byts":%s,"tx_pkts":%s,"tx_byts":%s},' \
+		"${n2h_rx_pkts:-0}" "${n2h_rx_byts:-0}" "${n2h_tx_pkts:-0}" "${n2h_tx_byts:-0}"
+	printf '"temps":[%s],' "$temps_json"
+	printf '"qinq":[%s]' "$qinq_json"
+	printf '}\n'
+	exit 0
+fi
+
+echo "NSS state: $state"
+echo "Firmware:  ${fw_version:-unknown}"
+echo "Core load: ${core_min:-?}% / ${core_avg:-?}% / ${core_max:-?}% (min/avg/max)"
+echo "ECM:       IPv4 $ipv4_accel / IPv6 $ipv6_accel / multicast $mc_accel accelerated"
+echo "Wi-Fi:     $([ -n "$wifi_offload" ] && echo 'NSS data path active' || echo 'host path')"
+echo "IPv4:      rx $ipv4_rx_pkts pkts / $ipv4_rx_byts bytes, no-icme tcp $ipv4_tcp_no_icme udp $ipv4_udp_no_icme"
+echo "N2H:       rx $n2h_rx_pkts pkts / $n2h_rx_byts bytes, tx $n2h_tx_pkts pkts / $n2h_tx_byts bytes"
+echo "QinQ nodes:"
+printf '%s\n' "$qinq" | sed 's/^/  /'

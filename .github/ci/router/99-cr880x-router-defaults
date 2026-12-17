@@ -1,0 +1,53 @@
+#!/bin/sh
+# Main-router defaults for the CR880x ubootmod image.
+# WAN (eth0/wan) keeps the stock dhcp + dhcpv6 interfaces against the upstream
+# ONT; the LAN is moved to 192.168.10.1/24 and keeps the stock DHCP server
+# (dhcp.lan: start 100, limit 150, leasetime 12h).
+
+uci -q set network.lan.ipaddr='192.168.10.1'
+uci -q set network.lan.netmask='255.255.255.0'
+# IGMP/MLD snooping keeps multicast (mDNS/IPTV) from flooding the 2.4G/5G airtime.
+uci -q set network.@device[0].igmp_snooping='1'
+uci -q commit network
+
+# Wireless: same profile as the pure-AP/mesh image. 96-cr881x-wifi-he160-defaults
+# runs first (US + 149/HE160); this pins the 149/HE80 block, U-APSD=0 (measured
+# winner), TWT=1, WPA2/WPA3 mixed and 11r ready for a second AP/mesh node.
+uci -q set wireless.radio0.country='US'
+uci -q set wireless.radio1.country='US'
+uci -q set wireless.radio1.channel='149'
+uci -q set wireless.radio1.htmode='HE80'
+uci -q set wireless.default_radio0.uapsd='0'
+uci -q set wireless.default_radio1.uapsd='0'
+uci -q set wireless.radio0.he_twt_responder='1'
+uci -q set wireless.radio1.he_twt_responder='1'
+# Ship a secured default; replace the passphrase/SSID in production.
+uci -q set wireless.default_radio0.encryption='sae-mixed'
+uci -q set wireless.default_radio0.key='123456780'
+uci -q set wireless.default_radio1.encryption='sae-mixed'
+uci -q set wireless.default_radio1.key='123456780'
+uci -q set wireless.default_radio0.ieee80211w='1'
+uci -q set wireless.default_radio1.ieee80211w='1'
+for i in 0 1; do
+	uci -q set wireless.default_radio${i}.ieee80211r='1'
+	uci -q set wireless.default_radio${i}.mobility_domain='c8bf'
+	uci -q set wireless.default_radio${i}.ft_over_ds='1'
+	uci -q set wireless.default_radio${i}.ft_psk_generate_local='1'
+done
+uci -q commit wireless
+
+# Time/NTP: China-reachable sources.
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+uci -q delete system.ntp.server
+uci -q add_list system.ntp.server='ntp.aliyun.com'
+uci -q add_list system.ntp.server='cn.pool.ntp.org'
+uci -q add_list system.ntp.server='time1.cloud.tencent.com'
+uci -q set system.ntp.enabled='1'
+# DSA has no switch1 trigger; drive the internet LED from the WAN netdev.
+uci -q set system.led_wan.trigger='netdev'
+uci -q set system.led_wan.dev='wan'
+uci -q delete system.led_wan.port_mask
+uci -q commit system
+
+exit 0
