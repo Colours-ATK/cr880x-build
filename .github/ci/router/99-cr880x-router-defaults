@@ -6,39 +6,75 @@
 
 uci -q set network.lan.ipaddr='192.168.10.1'
 uci -q set network.lan.netmask='255.255.255.0'
-# IGMP/MLD snooping keeps multicast (mDNS/IPTV) from flooding the 2.4G/5G airtime.
+# IPv6: WAN6 DHCPv6 client (PD from upstream) + LAN RA/SLAAC enabled by default.
+uci -q set network.wan6=interface
+uci -q set network.wan6.device='wan'
+uci -q set network.wan6.proto='dhcpv6'
+uci -q set network.lan.ip6assign='60'
+# IGMP/MLD snooping keeps multicast (mDNS/IPTV) from flooding the 5G airtime.
 uci -q set network.@device[0].igmp_snooping='1'
 uci -q commit network
 
-# Wireless: same profile as the pure-AP/mesh image. 96-cr881x-wifi-he160-defaults
+uci -q set dhcp.lan.ra='server'
+uci -q set dhcp.lan.ra_slaac='1'
+uci -q commit dhcp
+
+# Wireless: single 5G AP tuned for throughput. 96-cr881x-wifi-he160-defaults
 # runs first (US + 149/HE160); this pins the 36/HE80 block with noscan=1
-# (no chanlist: hostapd's channel-list scan may swap primary to 40 when it sees
-# neighbour beacons, which collapsed the iPhone uplink to low MCS in testing),
-# U-APSD=0 (measured winner), TWT=1, WPA2/WPA3 mixed and 11r ready for a
-# second AP/mesh node.
+# (hostapd's channel-list scan may swap primary to 40 when it sees neighbour
+# beacons). Open SSID by default, 2.4G off, no 11k/r/v/11r/PMF (MI6/legacy
+# client compatible). The 802.11s mesh vif is kept present but disabled.
+uci -q set wireless.radio0.disabled='1'
+uci -q set wireless.default_radio0.disabled='1'
+uci -q set wireless.default_radio0.uapsd='0'
 uci -q set wireless.radio0.country='US'
+uci -q set wireless.radio0.he_twt_responder='1'
 uci -q set wireless.radio1.country='US'
 uci -q set wireless.radio1.channel='36'
 uci -q set wireless.radio1.htmode='HE80'
 uci -q set wireless.radio1.noscan='1'
-uci -q set wireless.default_radio0.uapsd='0'
-uci -q set wireless.default_radio1.uapsd='0'
-uci -q set wireless.radio0.he_twt_responder='1'
+uci -q set wireless.radio1.disabled='0'
 uci -q set wireless.radio1.he_twt_responder='1'
-# Ship a secured default; replace the passphrase/SSID in production.
-uci -q set wireless.default_radio0.encryption='sae-mixed'
-uci -q set wireless.default_radio0.key='123456780'
-uci -q set wireless.default_radio1.encryption='sae-mixed'
-uci -q set wireless.default_radio1.key='123456780'
-uci -q set wireless.default_radio0.ieee80211w='1'
-uci -q set wireless.default_radio1.ieee80211w='1'
-for i in 0 1; do
-	uci -q set wireless.default_radio${i}.ieee80211r='1'
-	uci -q set wireless.default_radio${i}.mobility_domain='c8bf'
-	uci -q set wireless.default_radio${i}.ft_over_ds='1'
-	uci -q set wireless.default_radio${i}.ft_psk_generate_local='1'
-done
+uci -q set wireless.default_radio1.disabled='0'
+uci -q set wireless.default_radio1.encryption='none'
+uci -q delete wireless.default_radio1.key
+uci -q set wireless.default_radio1.uapsd='0'
+uci -q set wireless.default_radio1.wpa_group_rekey='0'
+uci -q set wireless.default_radio1.ieee80211k='0'
+uci -q set wireless.default_radio1.rrm_neighbor_report='0'
+uci -q set wireless.default_radio1.rrm_beacon_report='0'
+uci -q set wireless.default_radio1.bss_transition='0'
+uci -q set wireless.default_radio1.ieee80211r='0'
+uci -q set wireless.default_radio1.ieee80211w='0'
+uci -q delete wireless.default_radio1.mobility_domain
+uci -q delete wireless.default_radio1.ft_over_ds
+uci -q delete wireless.default_radio1.ft_psk_generate_local
+uci -q set wireless.mesh.disabled='1'
 uci -q commit wireless
+
+# usteer (roaming manager) stays installed for a future multi-AP setup but is
+# off by default on this single-AP router.
+uci -q set usteer.@usteer[0].enabled='0'
+uci -q commit usteer
+/etc/init.d/usteer disable 2>/dev/null || true
+
+# NSS WAN QoS page stays available; the shaper is off by default. Keep the init
+# enabled so procd reload triggers apply the config when enabled from LuCI.
+uci -q set nss_wan_qos.wan.enabled='0'
+uci -q set nss_wan_qos.wan.upload='0'
+uci -q set nss_wan_qos.wan.download='0'
+uci -q commit nss_wan_qos
+
+# Watchcat self-heal: reboot if both China DNS targets stay unreachable for 30m.
+uci -q set watchcat.@watchcat[0].period='30m'
+uci -q set watchcat.@watchcat[0].mode='ping_reboot'
+uci -q set watchcat.@watchcat[0].pinghosts='223.5.5.5 119.29.29.29'
+uci -q set watchcat.@watchcat[0].forcedelay='30'
+uci -q commit watchcat
+/etc/init.d/watchcat enable 2>/dev/null || true
+
+# Default root password: admin (change it after the first login).
+(echo 'admin'; sleep 1; echo 'admin') | passwd root
 
 # Time/NTP: China-reachable sources.
 uci -q set system.@system[0].timezone='CST-8'
